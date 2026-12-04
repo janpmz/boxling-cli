@@ -66,9 +66,10 @@ func checkFirewallWatcher() throws {
     }
     let report = try JSONDecoder().decode(FirewallWatcherStatus.self, from: Data(contentsOf: firewallURL("watcher.json")))
     let age = Date().timeIntervalSince1970 - report.lastCheck
-    guard (0...20).contains(age), report.error == nil else {
+    guard (0...20).contains(age) else {
         throw BoxError("The Mac firewall watcher has not confirmed a recent successful check.")
     }
+    if let error = report.error { throw BoxError(error) }
 }
 
 // launchd passes the connected private-account socket on stdin and stdout.

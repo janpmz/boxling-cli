@@ -7,6 +7,12 @@ struct BoxList: Codable, Sendable {
     let boxes: [BoxListEntry]
 }
 
+struct BoxUsage: Codable, Equatable, Sendable {
+    let id: String
+    let cpuUsageUsec: UInt64?
+    let memoryUsageBytes: UInt64?
+}
+
 struct BoxListEntry: Codable, Sendable {
     struct Port: Codable, Sendable {
         let inside: Int
@@ -20,9 +26,10 @@ struct BoxListEntry: Codable, Sendable {
     let diskUsedBytes: UInt64?
     let diskCapacityBytes: UInt64?
     let ports: [Port]
+    var usage: BoxUsage? = nil
 
     enum CodingKeys: String, CodingKey {
-        case name, state, cpus, memoryBytes, diskUsedBytes, diskCapacityBytes, ports
+        case name, state, cpus, memoryBytes, diskUsedBytes, diskCapacityBytes, ports, usage
     }
 
     func encode(to encoder: Encoder) throws {
@@ -35,6 +42,7 @@ struct BoxListEntry: Codable, Sendable {
         try values.encode(diskUsedBytes, forKey: .diskUsedBytes)
         try values.encode(diskCapacityBytes, forKey: .diskCapacityBytes)
         try values.encode(ports, forKey: .ports)
+        try values.encodeIfPresent(usage, forKey: .usage)
     }
 }
 

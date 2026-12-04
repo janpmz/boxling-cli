@@ -165,6 +165,14 @@ final class Backend {
         throw BoxError("Cannot open the Linux shell: \(String(cString: strerror(errno)))")
     }
 
+    func usage(for records: [BoxRecord]) -> [String: BoxUsage] {
+        let ids = records.filter { $0.state == "running" }.map(\.id)
+        guard !ids.isEmpty,
+              let data = try? run(["stats", "--format", "json", "--no-stream"] + ids, capture: true, inheritInput: false),
+              let samples = try? JSONDecoder().decode([BoxUsage].self, from: data) else { return [:] }
+        return Dictionary(samples.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+    }
+
     func records(_ arguments: [String]) throws -> [BoxRecord] {
         let data = try run(arguments, capture: true)
         guard let objects = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
@@ -264,12 +272,12 @@ struct BoxRecord {
         return (diskSize(disk.used), diskSize(disk.capacity))
     }
 
-    func listEntry() throws -> BoxListEntry {
+    func listEntry(usage: BoxUsage? = nil) throws -> BoxListEntry {
         let disk = diskBytes
         return BoxListEntry(name: String(id.dropFirst(namePrefix.count)), state: state,
                             cpus: coreCount, memoryBytes: memoryBytes,
                             diskUsedBytes: disk?.used, diskCapacityBytes: disk?.capacity,
-                            ports: try allPortMappings())
+                            ports: try allPortMappings(), usage: usage)
     }
 
     func checkConfiguration() throws {
@@ -585,7 +593,7 @@ func exportFiles(_ name: String, path: String, destination: URL, backend: Backen
 }
 
 let help = """
-Boxling 0.1.2 — a small Linux workspace on your Mac
+Boxling 0.1.3 — a small Linux workspace on your Mac
 
 Usage: boxling <command>
 
@@ -652,7 +660,7 @@ func mainCommand(_ arguments: [String]) throws {
     guard let command = arguments.first else { print(help); return }
     let rest = Array(arguments.dropFirst())
     if ["help", "--help", "-h"].contains(command) { print(help); return }
-    if command == "--version" { print("Boxling 0.1.2"); return }
+    if command == "--version" { print("Boxling 0.1.3"); return }
     #if MYBOX_TESTING
     if command == "_test-auth" {
         _ = try hostCommand("/usr/bin/sudo", ["-v"], terminal: true)
@@ -698,9 +706,11 @@ func mainCommand(_ arguments: [String]) throws {
         }
     case "list":
         guard rest.isEmpty || rest == ["--json"] else { throw BoxError("Usage: boxling list [--json]") }
-        let records = try Backend().records(["list", "--all", "--format", "json"]).filter(\.isManaged).sorted { $0.id < $1.id }
+        let backend = try Backend()
+        let records = try backend.records(["list", "--all", "--format", "json"]).filter(\.isManaged).sorted { $0.id < $1.id }
         if rest == ["--json"] {
-            let output = BoxList(schemaVersion: BoxList.currentSchemaVersion, boxes: try records.map { try $0.listEntry() })
+            let usage = backend.usage(for: records)
+            let output = BoxList(schemaVersion: BoxList.currentSchemaVersion, boxes: try records.map { try $0.listEntry(usage: usage[$0.id]) })
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             print(String(decoding: try encoder.encode(output), as: UTF8.self))

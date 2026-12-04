@@ -123,7 +123,7 @@ def copy(source, target):
     import shutil
     if source.is_dir(): shutil.copytree(source, target, symlinks=True)
     else: shutil.copy2(source, target, follow_symlinks=False)
-if args[0] == 'exec' and len(args) >= 8 and args[5] in ('mybox-text-read', 'mybox-text-save', 'mybox-files-create-folder'):
+if args[0] == 'exec' and len(args) >= 8 and args[5] in ('mybox-text-read', 'mybox-text-save', 'mybox-files-create-folder', 'mybox-files-move'):
     import subprocess
     def decode(value):
         return bytes(int(value[i + 2:i + 5], 8) for i in range(0, len(value), 5)).decode('utf-8')
@@ -134,6 +134,10 @@ if args[0] == 'exec' and len(args) >= 8 and args[5] in ('mybox-text-read', 'mybo
     if args[5] == 'mybox-text-save': params[3] = str(guest(params[3]))
     guest('/tmp').mkdir(exist_ok=True)
     script = args[4].replace('/tmp/mybox-text-read.', str(guest('/tmp/mybox-text-read.')))
+    if args[5] == 'mybox-files-move':
+        params[1] = encode(str(guest(decode(params[1]))))
+        # macOS has no Linux procfs directory handles or GNU mv. Reuse the validated parent in this fixture.
+        script = script.replace('/proc/self/fd/3/', '$parent/').replace('/bin/mv -T --no-clobber --', '/bin/mv -n')
     environment = dict(os.environ, PATH=str(guest('/tools')) + ':' + os.environ['PATH'])
     sys.exit(subprocess.run(['/bin/sh', '-c', script, args[5], *params], env=environment).returncode)
 elif args[0] == 'exec' and len(args) == 8 and args[5] == 'mybox-files-delete':
@@ -226,6 +230,22 @@ class WorkspaceWorker(unittest.TestCase):
             if metadata['kind'] == 'file': downloaded[metadata['path']] = self.process.stdout.read(metadata['bytes'])
         self.assertEqual(downloaded, {'payload/.env': b'hello', 'payload/.git/config': contents})
         self.assertEqual(self.request(dict(kind='list', path='/workspace'))['kind'], 'listing')
+
+    def test_move_file_between_folders_and_refuse_collisions(self):
+        source = self.workspace / 'two words.txt'
+        source.write_text('original')
+        dest = self.workspace / 'target'
+        dest.mkdir()
+        request = dict(kind='move', path='/workspace/two words.txt', destination='/workspace/target')
+        (dest / source.name).write_text('keep')
+        self.assertEqual(self.request(request)['kind'], 'error')
+        self.assertEqual((dest / source.name).read_text(), 'keep')
+        (dest / source.name).unlink()
+        self.assertEqual(self.request(request)['kind'], 'done')
+        self.assertFalse(source.exists())
+        self.assertEqual((dest / source.name).read_text(), 'original')
+        for path in ('/workspace', '/workspace/target', '/etc/passwd'):
+            self.assertEqual(self.request(dict(request, path=path))['kind'], 'error')
 
     def test_invalid_requests_do_not_escape_workspace_or_poison_session(self):
         for value in [dict(kind='list', path='/etc'), dict(kind='list', path='/workspace/../etc'),

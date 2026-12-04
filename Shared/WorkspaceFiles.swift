@@ -20,6 +20,7 @@ struct WorkspaceFileEntry: Codable, Sendable, Equatable {
 struct WorkspaceFileMessage: Codable, Sendable {
     var kind: String
     var path: String? = nil
+    var destination: String? = nil
     var names: [String]? = nil
     var entries: [WorkspaceFileEntry]? = nil
     var entry: WorkspaceFileEntry? = nil
@@ -136,6 +137,23 @@ final class WorkspaceFileStream {
     }
 }
 
+/// Identity of the item selected for replacement in a macOS save panel.
+struct ConfirmedReplacement: Equatable, Sendable {
+    let device: dev_t
+    let inode: ino_t
+    let changedSeconds: Int
+    let changedNanoseconds: Int
+
+    init?(at url: URL) {
+        var info = stat()
+        guard lstat(url.path, &info) == 0 else { return nil }
+        device = info.st_dev
+        inode = info.st_ino
+        changedSeconds = info.st_ctimespec.tv_sec
+        changedNanoseconds = info.st_ctimespec.tv_nsec
+    }
+}
+
 enum WorkspaceFileTransfer {
     /// Enumerate all names, including dotfiles, without following symlinks.
     static func send(_ source: URL, to stream: WorkspaceFileStream, skipLinks: Bool,
@@ -238,7 +256,16 @@ enum WorkspaceFileTransfer {
         throw WorkspaceFileError("The transfer ended before all files arrived.")
     }
 
-    static func publish(_ source: URL, to destination: URL) throws {
+    static func publish(_ source: URL, to destination: URL, replacing confirmed: ConfirmedReplacement? = nil) throws {
+        if let confirmed {
+            guard ConfirmedReplacement(at: destination) == confirmed else {
+                throw WorkspaceFileError("The destination changed after you chose Replace. Choose the destination again.")
+            }
+            guard renamex_np(source.path, destination.path, UInt32(RENAME_SWAP)) == 0 else {
+                throw WorkspaceFileError("Could not replace the destination: " + String(cString: strerror(errno)))
+            }
+            return
+        }
         guard renamex_np(source.path, destination.path, UInt32(RENAME_EXCL)) == 0 else {
             throw WorkspaceFileError("Cannot save \(destination.lastPathComponent.debugDescription). An item may already exist there; nothing was replaced.")
         }

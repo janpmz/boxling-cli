@@ -93,6 +93,8 @@ elif args[:2] == ["network", "list"]:
     print(json.dumps([{"id": "mybox-net-demo", "status": {"ipv4Subnet": "192.168.65.0/24"}}]))
 elif args[0] == "inspect":
     print(json.dumps([state[args[1]]]))
+elif args[0] == "stats":
+    print(json.dumps([dict(id=name, cpuUsageUsec=400000, memoryUsageBytes=104857600) for name in args[4:]]))
 elif args[0] == "list":
     if scenario == "foreign-member":
         state["unrelated"] = {"id": "unrelated", "configuration": configuration, "status": {"state": "running"}}
@@ -187,7 +189,7 @@ class CLI(unittest.TestCase):
         self.assertEqual(self.calls(), [])
 
     def test_version(self):
-        self.assertEqual(self.run_box("--version").stdout.strip(), "Boxling 0.1.2")
+        self.assertEqual(self.run_box("--version").stdout.strip(), "Boxling 0.1.3")
 
     def test_list_shows_limits_and_sparse_disk_use_without_starting_boxes(self):
         disk = self.container_root / "mybox-demo" / "rootfs.ext4"

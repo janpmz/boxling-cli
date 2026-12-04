@@ -11,17 +11,24 @@ let firewallAnchor = "com.apple/000.mybox"
 
 let privateIPv4 = "0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.0.2.0/24, 192.168.0.0/16, 198.18.0.0/15, 198.51.100.0/24, 203.0.113.0/24, 224.0.0.0/4, 240.0.0.0/4"
 
-func firewallRules(_ policies: [NetworkPolicy], interfaces: [HostInterface], routed: [String] = []) throws -> String {
+func firewallRules(_ policies: [NetworkPolicy], interfaces: [HostInterface], routed: [String] = [], linkSharingNAT: Bool = false) throws -> String {
     // Include dormant host interfaces so their later address changes are covered.
     // vmenet members are transient; their parent bridge is the filtering boundary.
     let names = interfaces.filter { !$0.name.hasPrefix("vmenet") }.map(\.name).sorted()
     guard !names.isEmpty, names.allSatisfy({ matches($0, "^[a-z][a-z0-9]{0,15}$") }) else { throw BoxError("Cannot identify Mac network interfaces.") }
     let host = "{ " + names.map { "(\($0))" }.joined(separator: ", ") + " }"
     let connected = "{ " + names.filter { !isTunnelInterface($0) }.map { "(\($0):network)" }.joined(separator: ", ") + " }"
+    var translations = [String]()
     var rules = ["# Boxling owns only this anchor."]
     for policy in policies.sorted(by: { $0.key < $1.key }) where policy.active {
         try policy.validate()
         let bridge = try policy.bridge(in: interfaces)
+        if linkSharingNAT {
+            translations += [
+                "nat-anchor \"/com.apple.internet-sharing\" inet from \(policy.subnet4) to any",
+                "nat-anchor \"/com.apple.internet-sharing\" inet6 from \(policy.subnet6) to any",
+            ]
+        }
         // No incoming rule selects packets by a guest-supplied source address.
         // vmnet advertises the default gateway. Allow discovery on this link without
         // allowing a guest to advertise itself as a router or open a host service.
@@ -54,7 +61,7 @@ func firewallRules(_ policies: [NetworkPolicy], interfaces: [HostInterface], rou
             "pass in quick on \(bridge) inet from any to any keep state (if-bound) label \"mybox_internet\"",
         ]
     }
-    return rules.joined(separator: "\n") + "\n"
+    return (translations + rules).joined(separator: "\n") + "\n"
 }
 
 struct FirewallStore: Codable {
@@ -83,19 +90,24 @@ func pf(_ arguments: [String], check: Bool = true) throws -> String {
     try hostCommand("/sbin/pfctl", arguments, check: check).output
 }
 
-func validatePFParentRules(_ output: String) throws {
-    let lines = output.split(separator: "\n").map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+func pfRuleLines(_ output: String) -> [String] {
+    output.split(separator: "\n").map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
         .filter { !$0.hasPrefix("No ALTQ") && !$0.hasPrefix("ALTQ") && !$0.isEmpty }
+}
+
+func validatePFParentRules(_ output: String) throws {
     let scrubRules: Set<String> = [
         "scrub-anchor \"com.apple/*\" all fragment reassemble",
         "scrub-anchor \"com.apple.internet-sharing\" all fragment reassemble",
     ]
-    let filterRules = lines.filter { !scrubRules.contains($0) }
+    let filterRules = pfRuleLines(output).filter { !scrubRules.contains($0) }
     let apple = "anchor \"com.apple/*\" all"
-    let sharing = "anchor \"com.apple.internet-sharing\" all"
-    // Apple's normalization entries do not bypass filtering. Internet Sharing
-    // may follow the Apple wildcard; Boxling's quick rules run before it.
-    guard filterRules == [apple] || filterRules == [apple, sharing] else {
+    // Internet Sharing and SelfControl may attach after the Apple wildcard.
+    // Boxling's quick rules must still be the first filters on its bridges.
+    let allowed = ["anchor \"com.apple.internet-sharing\" all", "anchor \"org.eyebeam\" all"]
+    let trailing = filterRules.dropFirst()
+    guard filterRules.first == apple, trailing.allSatisfy(allowed.contains),
+          Set(trailing).count == trailing.count else {
         throw BoxError("The active main PF rules differ from the supported macOS rules. Boxling did not replace them.")
     }
 }

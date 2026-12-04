@@ -55,7 +55,9 @@ class ListJSON(unittest.TestCase):
                 self.assertIn(field, box)
                 self.assertIsNone(box[field])
             self.assertEqual(box['ports'], [])
-        self.assertEqual(self.calls(), [['list', '--all', '--format', 'json']])
+            self.assertEqual(box['usage'], dict(id='mybox-' + box['name'], cpuUsageUsec=400000, memoryUsageBytes=104857600))
+        self.assertEqual(self.calls(), [['list', '--all', '--format', 'json'],
+                                      ['stats', '--format', 'json', '--no-stream', 'mybox-alpha', 'mybox-zulu']])
 
     def test_empty_list_is_json_without_human_message(self):
         self.log.with_suffix('.state').write_text('{}')
@@ -67,7 +69,8 @@ class ListJSON(unittest.TestCase):
         result = self.run_box('list', '--json')
         self.assertEqual(json.loads(result.stdout)['boxes'][0]['name'], 'demo')
         self.assertIn("Starting Apple's container service", result.stderr)
-        self.assertEqual(self.calls(), [['list', '--all', '--format', 'json']])
+        self.assertEqual(self.calls(), [['list', '--all', '--format', 'json'],
+                                      ['stats', '--format', 'json', '--no-stream', 'mybox-demo']])
 
     def test_invalid_arguments_do_not_reach_backend(self):
         for arguments in [('list', '--json', '--json'), ('list', '--json', 'demo'),

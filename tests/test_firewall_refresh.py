@@ -20,6 +20,10 @@ bridge999: flags=0
 NEW_INTERFACE = """en7: flags=0
     inet 11.22.33.44 netmask 0xffffff00
 """
+APPLE = 'anchor "com.apple/*" all'
+SELFCONTROL = 'anchor "org.eyebeam" all'
+SHARING = 'anchor "com.apple.internet-sharing" all'
+STOCK_NAT = 'nat-anchor "com.apple/*" all\nrdr-anchor "com.apple/*" all\n'
 
 FAKE_HOST = r'''#!/usr/bin/python3
 import json, os, pathlib, sys
@@ -38,7 +42,13 @@ elif args[0] == '/usr/sbin/sysctl':
     print('boot-test')
 elif args[0] == '/sbin/pfctl':
     if args[1:] == ['-sr']:
-        print('anchor "com.apple/*" all')
+        parent = root / 'parent.pf'
+        print(parent.read_text() if parent.exists() else 'anchor "com.apple/*" all')
+    elif args[1:] == ['-sn']:
+        parent = root / 'parent.nat'
+        print(parent.read_text() if parent.exists() else 'nat-anchor "com.apple.internet-sharing" all')
+    elif args[1:] == ['-s', 'Anchors']:
+        print('  com.apple\n  com.apple.internet-sharing\n  org.eyebeam')
     elif args[1:] == ['-a', 'com.apple', '-s', 'Anchors']:
         print('000.mybox')
     elif args[1:] == ['-s', 'References']:
@@ -55,9 +65,12 @@ elif args[0] == '/sbin/pfctl':
         if mode == 'load' and 'mybox_suspended' not in rules:
             failure.unlink()
             sys.exit('simulated rule load failure')
-        (root / 'active.pf').write_text(rules)
+        (root / 'active.pf').write_text(''.join(line for line in rules.splitlines(True) if not line.startswith('nat-anchor ')))
+        (root / 'active.nat').write_text(''.join(line for line in rules.splitlines(True) if line.startswith('nat-anchor ')))
     elif args[-1] == '-sr':
         print((root / 'active.pf').read_text() if (root / 'active.pf').exists() else '', end='')
+    elif args[-1] == '-sn':
+        print((root / 'active.nat').read_text() if (root / 'active.nat').exists() else '', end='')
     elif '-k' in args:
         if failure.exists() and failure.read_text() == 'states':
             failure.unlink()
@@ -168,6 +181,38 @@ class FirewallRefresh(unittest.TestCase):
     def test_no_change_does_not_reload_rules_or_interrupt_connections(self):
         self.run_manager("refresh")
         self.assertFalse(any(call[0] == "/sbin/pfctl" and ("-f" in call or "-k" in call) for call in self.calls()))
+
+    def test_selfcontrol_reload_reconnects_only_box_subnets_to_apple_nat(self):
+        parent = self.root / "parent.pf"
+        parent.write_text('scrub-anchor "com.apple/*" all fragment reassemble\n' + APPLE + "\n" + SELFCONTROL)
+        (self.root / "parent.nat").write_text(STOCK_NAT)
+        self.run_manager("verify", json.dumps(self.policy))
+        nat = self.root / "active.nat"
+        expected = ('nat-anchor "/com.apple.internet-sharing" inet from 192.168.65.0/24 to any\n'
+                    'nat-anchor "/com.apple.internet-sharing" inet6 from fd00:1234::/64 to any\n')
+        self.assertEqual(nat.read_text(), expected)
+        self.assertIn("mybox_lan", (self.root / "active.pf").read_text())
+        loads = [call[1:3] for call in self.calls() if call[0] == "/sbin/pfctl" and "-f" in call]
+        self.assertEqual(loads, [["-a", "com.apple/000.mybox"]])
+
+        nat.write_text("")
+        self.run_manager("refresh")
+        self.assertEqual(nat.read_text(), expected)
+
+        for layout in ([APPLE, SELFCONTROL, SHARING], [APPLE, SHARING, SELFCONTROL], [APPLE, SHARING]):
+            parent.write_text("\n".join(layout))
+            (self.root / "parent.nat").write_text(STOCK_NAT + 'nat-anchor "com.apple.internet-sharing" all\n')
+            self.run_manager("refresh")
+            self.assertEqual(nat.read_text(), "")
+        (self.root / "parent.nat").write_text(STOCK_NAT + 'nat-anchor "custom" all\n')
+        self.run_manager("refresh")
+        self.assertEqual(nat.read_text(), "")
+
+    def test_unrecognized_rules_and_earlier_selfcontrol_anchor_still_refuse_entry(self):
+        for layout in ([SELFCONTROL, APPLE], [SELFCONTROL], [APPLE, 'anchor "other" all'], [APPLE, "pass all"]):
+            (self.root / "parent.pf").write_text("\n".join(layout))
+            self.run_manager("verify", json.dumps(self.policy), success=False)
+        self.assertFalse(any(call[0] == "/sbin/pfctl" and "-f" in call for call in self.calls()))
 
     def test_adding_ports_preserves_all_existing_connections(self):
         expanded = dict(self.policy, ports=[8080, 8081])

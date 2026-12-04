@@ -34,7 +34,7 @@ func accessPrompt(_ args: [String]) throws -> String {
             ? "Forward Mac localhost port \(args[4]) to port \(args[3]) in box “\(args[1])”, and update its firewall protection."
             : "Remove forwarding from Mac localhost port \(args[4]) for box “\(args[1])”, and update its firewall protection."
     case ("enter", _): return "Run in box “\(args[1])”. The requesting program controls input and receives output. Command: \(shown)"
-    case ("files", 2): return "Allow this program to browse, read, create, edit, upload, download, and delete files and folders in “\(args[1])” /workspace for this session."
+    case ("files", 2): return "Let this program browse, read, create, edit, move, upload, download, and delete files and folders in “\(args[1])” /workspace for this session."
     case ("export", 3): return "Give the requesting program a copy of \(shown) from box “\(args[1])”."
     case ("import", 3...): return "Allow the requesting program to write \(shown) into box “\(args[1])”."
     default: throw BoxError("Unsupported box access request.")

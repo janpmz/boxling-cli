@@ -130,13 +130,29 @@ func enableFirewall(_ store: inout FirewallStore, boot: String) throws {
     try checkPFEnabled()
 }
 
+private func needsSharingNATLink() throws -> Bool {
+    // Reloading /etc/pf.conf can detach vmnet's NAT rules while its networks
+    // are live. Only supply the missing link for the stock translation layout.
+    let root = try pfRuleLines(pf(["-sn"]))
+    guard root == ["nat-anchor \"com.apple/*\" all", "rdr-anchor \"com.apple/*\" all"] else { return false }
+    let anchors = try pfRuleLines(pf(["-s", "Anchors"]))
+    return anchors.contains("com.apple.internet-sharing")
+}
+
+private func activeBoxRules() throws -> String {
+    let filters = try pf(["-a", firewallAnchor, "-sr"])
+    let translations = try pfRuleLines(pf(["-a", firewallAnchor, "-sn"]))
+    // Retain compatibility with the saved filter listing when NAT is empty.
+    return filters + translations.joined(separator: "\n")
+}
+
 func replaceFirewallRules(_ rules: String) throws {
     let pending = firewallURL("pending.pf")
     try Data(rules.utf8).write(to: pending, options: .atomic)
     _ = try pf(["-a", firewallAnchor, "-nf", pending.path])
     // PF replaces this anchor in one transaction. Never flush it before loading.
     _ = try pf(["-a", firewallAnchor, "-f", pending.path])
-    let active = try pf(["-a", firewallAnchor, "-sr"])
+    let active = try activeBoxRules()
     if rules.contains("block drop"), !active.contains("block drop") {
         throw BoxError("PF did not retain the Boxling blocking rules.")
     }
@@ -196,10 +212,11 @@ func reconcileFirewall(_ store: inout FirewallStore, force: Bool = false, starti
         let previous = (try? Data(contentsOf: firewallURL("snapshot.json"))).flatMap { try? JSONDecoder().decode(FirewallSnapshot.self, from: $0) }
         try checkPFParent()
         try enableFirewall(&store, boot: boot)
-        let rules = try firewallRules(live, interfaces: interfaces, routed: routed)
+        let linkSharingNAT = try !live.isEmpty && needsSharingNATLink()
+        let rules = try firewallRules(live, interfaces: interfaces, routed: routed, linkSharingNAT: linkSharingNAT)
         let savedRules = try? String(contentsOf: firewallURL("policy.pf"), encoding: .utf8)
         let expected = try? String(contentsOf: firewallURL("loaded.txt"), encoding: .utf8)
-        let active = try pf(["-a", firewallAnchor, "-sr"])
+        let active = try activeBoxRules()
         let changed = previous != snapshot || savedRules != rules || expected != active
         guard force || changed || starting != nil || !(store.pendingHostCleanup ?? []).isEmpty else { return false }
 

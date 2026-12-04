@@ -31,7 +31,7 @@ class BoxAccess(unittest.TestCase):
 
     def test_prompt_describes_what_the_requester_receives(self):
         self.assertIn('shell', self.prompt(['enter', 'demo']))
-        self.assertIn('browse, read, create, edit, upload, download, and delete', self.prompt(['files', 'demo']))
+        self.assertIn('browse, read, create, edit, move, upload, download, and delete', self.prompt(['files', 'demo']))
         self.assertIn('/workspace', self.prompt(['files', 'demo']))
         reason = self.prompt(['enter', 'demo', 'cat', 'a b', 'a\nb', '\u202etest'])
         self.assertIn('receives output', reason)
@@ -57,7 +57,7 @@ class BoxAccess(unittest.TestCase):
             reason = self.calls[0]['input'][1]
             self.assertLessEqual(len(reason), 220)
             for scope in [box, '/workspace', 'this program', 'this session',
-                          'browse', 'read', 'create', 'edit', 'upload', 'download',
+                          'browse', 'read', 'create', 'edit', 'move', 'upload', 'download',
                           'delete', 'files and folders', 'Prepare and check the Mac firewall']:
                 self.assertIn(scope, reason)
 

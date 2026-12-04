@@ -56,6 +56,39 @@ private func browserUpload(_ source: URL, name: String, directory: String, id: S
     _ = try backend.run(["exec", id, "/bin/sh", "-c", move, "mybox-files", directory, name, temporary + "/payload"], capture: true, inheritInput: false)
 }
 
+private func browserMove(_ path: String, into directory: String, id: String, backend: Backend) throws {
+    let destination = try WorkspacePaths.absolute(directory)
+    let parent = (path as NSString).deletingLastPathComponent
+    let name = try WorkspacePaths.name((path as NSString).lastPathComponent)
+    guard path != "/workspace", destination != parent, destination != path, !destination.hasPrefix(path + "/") else {
+        throw WorkspaceFileError("Choose a different destination outside the selected item.")
+    }
+    let script = #"""
+    set -eu
+    parent=$(printf '%b.' "$1")
+    target=$(printf '%b.' "$2")
+    name=$(printf '%b.' "$3")
+    parent=${parent%.}
+    target=${target%.}
+    name=${name%.}
+    cd -P -- "$parent"
+    [ "$PWD" = "$parent" ] || { echo 'Choose a real source folder inside /workspace.' >&2; exit 1; }
+    exec 3<.
+    cd -P -- "$target"
+    [ "$PWD" = "$target" ] || { echo 'Choose a real destination inside /workspace.' >&2; exit 1; }
+    source="/proc/self/fd/3/$name"
+    /bin/mv -T --no-clobber -- "$source" "./$name"
+    if [ -e "$source" ] || [ -L "$source" ]; then
+        echo 'An item with this name already exists in the destination.' >&2
+        exit 1
+    fi
+    """#
+    let arguments = [parent, destination, name].map { value in
+        value.utf8.map { String(format: "\\0%03o", Int($0)) }.joined()
+    }
+    _ = try backend.run(["exec", id, "/bin/sh", "-c", script, "mybox-files-move"] + arguments, capture: true, inheritInput: false)
+}
+
 private func browserDelete(_ value: String, id: String, backend: Backend) throws {
     let path = try WorkspacePaths.absolute(value)
     guard path != "/workspace" else { throw WorkspaceFileError("The workspace folder itself cannot be deleted.") }
@@ -127,6 +160,10 @@ func browseWorkspace(_ box: String, backend: Backend) throws {
             guard let value = request.path else { throw WorkspaceFileError("Missing workspace path.") }
             let path = try WorkspacePaths.absolute(value)
             switch request.kind {
+            case "move":
+                guard let destination = request.destination else { throw WorkspaceFileError("Missing destination folder.") }
+                try browserMove(path, into: destination, id: id, backend: backend)
+                try stream.send(.init(kind: "done", path: path))
             case "createFolder":
                 try browserCreateFolder(path, id: id, backend: backend)
                 try stream.send(.init(kind: "done", path: path))
