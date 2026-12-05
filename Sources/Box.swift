@@ -593,7 +593,7 @@ func exportFiles(_ name: String, path: String, destination: URL, backend: Backen
 }
 
 let help = """
-Boxling 0.1.3 — a small Linux workspace on your Mac
+Boxling 0.1.4 — a small Linux workspace on your Mac
 
 Usage: boxling <command>
 
@@ -660,7 +660,7 @@ func mainCommand(_ arguments: [String]) throws {
     guard let command = arguments.first else { print(help); return }
     let rest = Array(arguments.dropFirst())
     if ["help", "--help", "-h"].contains(command) { print(help); return }
-    if command == "--version" { print("Boxling 0.1.3"); return }
+    if command == "--version" { print("Boxling 0.1.4"); return }
     #if MYBOX_TESTING
     if command == "_test-auth" {
         _ = try hostCommand("/usr/bin/sudo", ["-v"], terminal: true)

@@ -20,15 +20,11 @@ Boxling needs version 1.6.1-mybox.6 of the [container runtime fork](https://gith
 or a later revision in that series. The runtime has its own installation
 directory and can coexist with Apple's `container`.
 
-If you are building the runtime before the fork publishes that version, build
-from the checked-in revision below and apply the included patch. The patch
-makes the runtime check firewall approval before booting a box under either
-service account name.
+To build the runtime used by Boxling, check out its matching source revision.
 
 ```sh
 git clone https://github.com/janpmz/my-container-box.git ../my-container-box
-git -C ../my-container-box checkout --detach 0d452c46c6248ca5ae1da55ef92e848bab9b6c3b
-git -C ../my-container-box apply "$PWD/runtime/boxling-account.patch"
+git -C ../my-container-box checkout --detach 793e664dbf5fa12c31d84aef32ca388b4fe1bf19
 make -C ../my-container-box BUILD_CONFIGURATION=release build installer-pkg
 ```
 
