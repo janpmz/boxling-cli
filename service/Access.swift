@@ -34,6 +34,8 @@ func accessPrompt(_ args: [String]) throws -> String {
             ? "Forward Mac localhost port \(args[4]) to port \(args[3]) in box “\(args[1])”, and update its firewall protection."
             : "Remove forwarding from Mac localhost port \(args[4]) for box “\(args[1])”, and update its firewall protection."
     case ("enter", _): return "Run in box “\(args[1])”. The requesting program controls input and receives output. Command: \(shown)"
+    case ("ssh-session", 2):
+        return "Enable SSH to box “\(args[1])” from this Mac. Programs with the SSH key can connect until you disconnect or stop the box."
     case ("files", 2): return "Let this program browse, read, create, edit, move, upload, download, and delete files and folders in “\(args[1])” /workspace for this session."
     case ("export", 3): return "Give the requesting program a copy of \(shown) from box “\(args[1])”."
     case ("import", 3...): return "Allow the requesting program to write \(shown) into box “\(args[1])”."
@@ -179,7 +181,7 @@ func serveAccess(_ connection: Int32, expectedPeer: uid_t, owner: uid_t, console
     guard let message = try receivePacket(connection) as? [Any], message.count == 3,
           message[0] as? String == "access-v2", let challenge = message[1] as? String,
           matches(challenge, "^[0-9a-f]{64}$"), let args = message[2] as? [String] else { throw BoxError("Invalid box access request.") }
-    let preparing = ["enter", "files", "import", "export"].contains(args.first ?? "")
+    let preparing = ["enter", "files", "import", "export", "ssh-session"].contains(args.first ?? "")
     let reason = try accessPrompt(args) + (preparing ? " Prepare and check the Mac firewall." : "")
     guard owner > 0, consoleOwner == owner else { throw BoxError("Sign in to the Mac account that installed Boxling to approve access.") }
     let result = try command("/bin/launchctl", ["asuser", String(owner), "/usr/bin/sudo", "-n", "-H", "-u", "#\(owner)", "--", helperDirectory + "/mybox-authenticate"],

@@ -155,6 +155,9 @@ elif args[0] == 'exec' and len(args) >= 7 and args[5] == 'mybox-files':
     if not directory.is_dir() or directory.resolve() != directory:
         sys.exit(1)
     if '-printf' in args[4]:
+        fixture = guest('/listing-fixture')
+        if args[6] == '/workspace/study-player-ai' and fixture.is_file():
+            sys.stdout.buffer.write(fixture.read_bytes())
         for child in sorted(directory.iterdir()):
             info = child.lstat()
             kind = 'l' if child.is_symlink() else 'd' if child.is_dir() else 'f'
@@ -204,6 +207,24 @@ class WorkspaceWorker(unittest.TestCase):
     def request(self, value):
         self.process.stdin.write(message(value)); self.process.stdin.flush()
         return read_message(self.process.stdout)
+
+    def test_listing_skips_invalid_utf8_without_hiding_other_entries(self):
+        folder = self.workspace / 'study-player-ai'
+        folder.mkdir()
+        (self.guest / 'listing-fixture').write_bytes(b'\0'.join([b'bad\xff.txt', b'f', b'10', b'123.0', b'644', b'']))
+        (folder / 'bad\ufffd.txt').write_text('valid name')
+        (folder / '.hidden').mkdir()
+
+        listing = self.request(dict(kind='list', path='/workspace/study-player-ai'))
+        self.assertEqual(listing['kind'], 'listing')
+        self.assertEqual(listing['skipped'], 1)
+        self.assertEqual({Path(item['path']).name: item['kind'] for item in listing['entries']},
+                         {'bad\ufffd.txt': 'file', '.hidden': 'folder'})
+
+        (self.guest / 'listing-fixture').unlink()
+        listing = self.request(dict(kind='list', path='/workspace/study-player-ai'))
+        self.assertEqual(listing['skipped'], 0)
+        self.assertEqual(self.request(dict(kind='list', path='/workspace/study-player-ai/.hidden'))['entries'], [])
 
     def test_nested_upload_download_hidden_files_and_no_overwrite(self):
         (self.workspace / 'nested').mkdir()

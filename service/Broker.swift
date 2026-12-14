@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
 
-let brokerCommands: Set<String> = ["list", "create", "copy", "start", "stop", "delete", "enter", "ports", "resize", "import", "export", "files", "_complete-boxes"]
+let brokerCommands: Set<String> = ["list", "create", "copy", "start", "stop", "delete", "enter", "ports", "resize", "import", "export", "files", "_complete-boxes", "ssh-session"]
 
 func validateServiceCommand(_ value: Any) throws -> [String] {
     guard let args = value as? [String], let command = args.first, brokerCommands.contains(command),

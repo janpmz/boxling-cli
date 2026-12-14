@@ -2,9 +2,10 @@
 .DEFAULT_GOAL := build
 
 COMMON = Shared/RuntimeLocation.swift Sources/Support.swift Sources/HostProcess.swift Sources/NetworkPolicy.swift Sources/ServiceFirewall.swift
-CLI = $(COMMON) Shared/BoxList.swift Shared/WorkspaceFiles.swift Sources/WorkspaceBrowser.swift Sources/WorkspaceText.swift Sources/Box.swift Sources/BoxAccess.swift Sources/Resources.swift Sources/Completion.swift Sources/Network.swift Sources/FirewallClient.swift Sources/PortState.swift Sources/Ports.swift Sources/Deletion.swift
+LOCAL_FORWARDING = Sources/GuestPortRelay.swift Sources/LocalPortForwarding.swift
+CLI = $(COMMON) $(LOCAL_FORWARDING) Sources/SSH.swift Shared/BoxList.swift Shared/WorkspaceFiles.swift Sources/WorkspaceBrowser.swift Sources/WorkspaceText.swift Sources/Box.swift Sources/BoxAccess.swift Sources/Resources.swift Sources/Completion.swift Sources/Network.swift Sources/FirewallClient.swift Sources/PortState.swift Sources/Ports.swift Sources/Deletion.swift
 FIREWALL = $(COMMON) Sources/Firewall.swift Sources/FirewallRuntime.swift Sources/FirewallWatcher.swift Sources/FirewallManagerMain.swift Sources/ServiceApproval.swift
-FORWARDER = Sources/Support.swift Sources/PortState.swift Sources/GuestPortRelay.swift Sources/PortForwarder.swift
+FORWARDER = Sources/Support.swift Sources/PortState.swift $(LOCAL_FORWARDING) Sources/PortForwarder.swift
 SERVICE_COMMON = Shared/RuntimeLocation.swift Sources/Support.swift service/ServiceSupport.swift
 SERVICE = $(SERVICE_COMMON) Sources/PortState.swift service/PortSupervisor.swift service/Transfer.swift service/Broker.swift service/BrokerMain.swift
 ACCESS = $(SERVICE_COMMON) Shared/EmbeddedTerminalShell.swift service/Access.swift service/AccessMain.swift

@@ -593,7 +593,7 @@ func exportFiles(_ name: String, path: String, destination: URL, backend: Backen
 }
 
 let help = """
-Boxling 0.1.4 — a small Linux workspace on your Mac
+Boxling 0.1.5 — a small Linux workspace on your Mac
 
 Usage: boxling <command>
 
@@ -660,7 +660,7 @@ func mainCommand(_ arguments: [String]) throws {
     guard let command = arguments.first else { print(help); return }
     let rest = Array(arguments.dropFirst())
     if ["help", "--help", "-h"].contains(command) { print(help); return }
-    if command == "--version" { print("Boxling 0.1.4"); return }
+    if command == "--version" { print("Boxling 0.1.5"); return }
     #if MYBOX_TESTING
     if command == "_test-auth" {
         _ = try hostCommand("/usr/bin/sudo", ["-v"], terminal: true)
@@ -756,6 +756,13 @@ func mainCommand(_ arguments: [String]) throws {
         execArguments.append(id)
         execArguments += rest.count == 1 ? ["/bin/bash"] : Array(rest.dropFirst(2))
         try backend.replaceProcess(execArguments)
+    case "ssh-session":
+        guard rest.count == 2, validSSHPublicKey(rest[1]) else {
+            throw BoxError("Usage: boxling ssh-session <name> <ed25519-public-key>")
+        }
+        _ = try containerID(rest[0])
+        try approveBoxAccess("ssh-session", box: rest[0], arguments: [])
+        try Backend().serveSSH(rest[0], publicKey: rest[1])
     case "files":
         guard rest.count == 1 else { throw BoxError("Usage: boxling files <name>") }
         try browseWorkspace(rest[0], backend: Backend())
@@ -777,7 +784,7 @@ func mainCommand(_ arguments: [String]) throws {
 }
 
 let serviceCommands: Set<String> = ["list", "_complete-boxes", "create", "copy", "start", "stop", "delete", "enter",
-                                    "import", "export", "files", "resize", "ports"]
+                                    "import", "export", "files", "resize", "ports", "ssh-session"]
 
 // The installed worker asks over a service-private socket. There is no CLI flag
 // or client response that can grant access.

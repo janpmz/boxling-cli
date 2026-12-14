@@ -11,7 +11,7 @@ struct FirewallManagerMain {
             return
         }
         if arguments == ["--version"] {
-            print("mybox-firewall-manager 0.1.4")
+            print("mybox-firewall-manager 0.1.5")
             return
         }
         do {

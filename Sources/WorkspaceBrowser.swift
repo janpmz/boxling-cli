@@ -11,25 +11,34 @@ if [ "$PWD" != "$1" ]; then
 fi
 """
 
-func browserList(_ path: String, id: String, backend: Backend) throws -> [WorkspaceFileEntry] {
+private func browserList(_ path: String, id: String, backend: Backend) throws -> WorkspaceFolderListing {
     let path = try WorkspacePaths.absolute(path)
     let script = browserDirectoryCheck + "\nexec find . -mindepth 1 -maxdepth 1 -printf '%f\\0%y\\0%s\\0%T@\\0%m\\0'"
     let data = try backend.run(["exec", id, "/bin/sh", "-c", script, "mybox-files", path], capture: true, inheritInput: false)
-    guard data.count < WorkspaceFileStream.maximumMessageBytes / 2,
-          let listing = String(data: data, encoding: .utf8) else {
-        throw WorkspaceFileError("This folder is too large to display, or contains names that are not valid UTF-8.")
+    guard data.count < WorkspaceFileStream.maximumMessageBytes / 2 else {
+        throw WorkspaceFileError("This folder contains too many entries to display.")
     }
-    if listing.isEmpty { return [] }
-    let values = listing.split(separator: "\0", omittingEmptySubsequences: false)
-    guard values.last == "", (values.count - 1) % 5 == 0 else { throw WorkspaceFileError("Cannot read the folder listing.") }
-    return try stride(from: 0, to: values.count - 1, by: 5).map { index in
-        let name = try WorkspacePaths.name(String(values[index]))
-        guard let bytes = Int64(values[index + 2]), bytes >= 0,
-              let modified = Double(values[index + 3]), modified.isFinite,
-              let mode = Int(values[index + 4], radix: 8) else { throw WorkspaceFileError("Invalid file metadata.") }
-        let kind = values[index + 1] == "d" ? "folder" : values[index + 1] == "f" ? "file" : values[index + 1] == "l" ? "link" : "other"
-        return WorkspaceFileEntry(path: path + "/" + name, kind: kind, bytes: bytes, modified: modified, permissions: mode & 0o777)
+    let fields = data.split(separator: 0, omittingEmptySubsequences: false)
+    guard fields.last?.isEmpty == true, (fields.count - 1) % 5 == 0 else { throw WorkspaceFileError("Cannot read the folder listing.") }
+    var entries: [WorkspaceFileEntry] = []
+    var skippedNames = 0
+    entries.reserveCapacity((fields.count - 1) / 5)
+    for index in stride(from: 0, to: fields.count - 1, by: 5) {
+        // Linux filenames can contain arbitrary bytes. Substituting replacement
+        // characters could make a file operation target a different item.
+        guard let filename = String(validating: fields[index], as: UTF8.self) else {
+            skippedNames += 1
+            continue
+        }
+        let name = try WorkspacePaths.name(filename)
+        guard let bytes = Int64(String(decoding: fields[index + 2], as: UTF8.self)), bytes >= 0,
+              let modified = Double(String(decoding: fields[index + 3], as: UTF8.self)), modified.isFinite,
+              let mode = Int(String(decoding: fields[index + 4], as: UTF8.self), radix: 8) else { throw WorkspaceFileError("Invalid file metadata.") }
+        let type = String(decoding: fields[index + 1], as: UTF8.self)
+        let kind = type == "d" ? "folder" : type == "f" ? "file" : type == "l" ? "link" : "other"
+        entries.append(WorkspaceFileEntry(path: path + "/" + name, kind: kind, bytes: bytes, modified: modified, permissions: mode & 0o777))
     }
+    return WorkspaceFolderListing(entries: entries, skippedNames: skippedNames)
 }
 
 private func browserUpload(_ source: URL, name: String, directory: String, id: String, backend: Backend) throws {
@@ -176,14 +185,15 @@ func browseWorkspace(_ box: String, backend: Backend) throws {
                 try stream.send(.init(kind: saved.saved ? "savedText" : "textConflict", path: path, text: saved.snapshot.text,
                     revision: saved.snapshot.revision, writable: saved.snapshot.writable, recoveryPath: saved.recoveryPath))
             case "list":
-                try stream.send(.init(kind: "listing", path: path, entries: browserList(path, id: id, backend: backend)))
+                let listing = try browserList(path, id: id, backend: backend)
+                try stream.send(.init(kind: "listing", path: path, entries: listing.entries, skipped: listing.skippedNames))
             case "delete":
                 try browserDelete(path, id: id, backend: backend)
                 try stream.send(.init(kind: "done"))
             case "upload":
                 guard let names = request.names, names.count == 1 else { throw WorkspaceFileError("Choose one upload at a time.") }
                 let name = try WorkspacePaths.name(names[0])
-                let existing = try browserList(path, id: id, backend: backend)
+                let existing = try browserList(path, id: id, backend: backend).entries
                 guard !existing.contains(where: { ($0.path as NSString).lastPathComponent == name }) else {
                     throw WorkspaceFileError("\(name.debugDescription) already exists in \(path). Nothing was replaced.")
                 }

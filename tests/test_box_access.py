@@ -46,6 +46,19 @@ class BoxAccess(unittest.TestCase):
     def embedded_shell(self):
         return json.loads(subprocess.check_output([NATIVE, 'embedded-shell'], text=True))
 
+    def test_ssh_uses_one_native_prompt_for_the_selected_box(self):
+        challenge = 'a' * 64
+        box = 'a' * 48
+        status, answers, error = self.exchange('access',
+            [['access-v2', challenge, ['ssh-session', box]]], {})
+        self.assertEqual(status, 0, error)
+        self.assertEqual(answers, [['approved', challenge]])
+        self.assertEqual(len(self.calls), 1)
+        reason = self.calls[0]['input'][1]
+        self.assertLessEqual(len(reason), 220)
+        for scope in [box, 'this Mac', 'SSH key', 'disconnect or stop the box']:
+            self.assertIn(scope, reason)
+
     def test_file_session_uses_one_native_prompt_for_every_box_name(self):
         for box in ['nearbyy-website', 'a' * 48]:
             challenge = 'a' * 64

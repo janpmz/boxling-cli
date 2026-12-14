@@ -17,6 +17,11 @@ struct WorkspaceFileEntry: Codable, Sendable, Equatable {
     var permissions: Int = 0o644
 }
 
+struct WorkspaceFolderListing: Sendable {
+    let entries: [WorkspaceFileEntry]
+    let skippedNames: Int
+}
+
 struct WorkspaceFileMessage: Codable, Sendable {
     var kind: String
     var path: String? = nil
